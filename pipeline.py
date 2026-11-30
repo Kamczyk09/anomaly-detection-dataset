@@ -12,7 +12,8 @@ import tomllib
 
 import numpy as np
 
-from anomalies import add_tone, add_chirp, add_pulse, add_comb, add_ofdm, add_fsk
+from anomalies import (add_tone, add_chirp, add_chirp_train, add_pulse, add_comb, add_ofdm,
+                       add_fsk)
 from labels import anomaly_labels, semantic_mask
 from spectrogram import iq_to_spectrogram, power_map
 
@@ -79,6 +80,17 @@ def sample_chirp(rng, cfg, duration):
             **_window_and_power(rng, cfg, "chirp", duration)}
 
 
+def sample_chirp_train(rng, cfg, duration):
+    c, f_max = cfg["classes"]["chirp_train"], cfg["scene"]["f_max_hz"]
+    sweep = draw(rng, c["sweep_hz"])
+    f_low = rng.uniform(-f_max, f_max - sweep)          # the whole sweep stays in band
+    direction = draw(rng, c["direction"])               # +1 rising, -1 falling
+    f_start, f_stop = (f_low, f_low + sweep) if direction > 0 else (f_low + sweep, f_low)
+    return {"f_start": f_start, "f_stop": f_stop, "n_chirps": draw(rng, c["n_chirps"]),
+            "duty_cycle": draw(rng, c["duty_cycle"]), "ramp": c["ramp_s"],
+            **_window_and_power(rng, cfg, "chirp_train", duration)}
+
+
 def sample_pulse(rng, cfg, duration):
     c, f_max = cfg["classes"]["pulse"], cfg["scene"]["f_max_hz"]
     return {"freq": rng.uniform(-f_max, f_max),
@@ -117,6 +129,7 @@ def sample_fsk(rng, cfg, duration):
 ANOMALY_TYPES = {
     "tone": (sample_tone, add_tone),
     "chirp": (sample_chirp, add_chirp),
+    "chirp_train": (sample_chirp_train, add_chirp_train),
     "pulse": (sample_pulse, add_pulse),
     "comb": (sample_comb, add_comb),
     "ofdm": (sample_ofdm, add_ofdm),
@@ -128,7 +141,7 @@ ANOMALY_TYPES = {
 NEEDS_RNG = {"tone", "chirp", "ofdm", "fsk"}
 
 # Fixed class ids used in the masks; 0 is the background. Never renumber existing classes.
-CLASS_IDS = {"tone": 1, "chirp": 2, "pulse": 3, "comb": 4, "ofdm": 5, "fsk": 6}
+CLASS_IDS = {"tone": 1, "chirp": 2, "pulse": 3, "comb": 4, "ofdm": 5, "fsk": 6, "chirp_train": 7}
 
 
 def anomaly_pixels(p_anomaly, fraction):

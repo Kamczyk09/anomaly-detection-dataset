@@ -52,6 +52,28 @@ def add_chirp(iq, fs, f_start, f_stop, start, stop, isr, ramp=0.2e-3, bandwidth_
     return iq + _amplitude(iq, isr) * chirp * _envelope(t, start, stop, ramp)
 
 
+def add_chirp_train(iq, fs, f_start, f_stop, n_chirps, duty_cycle, start, stop, isr,
+                    ramp=0.05e-3):
+    """n_chirps short chirps one after another, each sweeping from f_start to f_stop [Hz].
+
+    The window [start, stop] is split into n_chirps equal periods; each chirp fills duty_cycle
+    of its period (0..1), so chirps never overlap and there is always a gap between them.
+    Every chirp has its own smooth on/off; `ramp` should be at most half a chirp's duration.
+    Spectrogram: parallel slanted lines.
+    """
+    t = np.arange(len(iq)) / fs
+    period = (stop - start) / n_chirps
+    chirp_duration = duty_cycle * period
+    k = (f_stop - f_start) / chirp_duration            # sweep rate [Hz/s]
+    train = np.zeros(len(t), dtype=complex)
+    for i in range(n_chirps):
+        chirp_start = start + i * period
+        tau = t - chirp_start                           # time since this chirp began
+        chirp = np.exp(2j * np.pi * (f_start * tau + 0.5 * k * tau ** 2))
+        train += chirp * _envelope(t, chirp_start, chirp_start + chirp_duration, ramp)
+    return iq + _amplitude(iq, isr) * train
+
+
 def add_pulse(iq, fs, freq, start, stop, isr, period=2e-3, width=0.2e-6):
     """Train of short Gaussian pulses at freq [Hz], one every `period` [s].
 
