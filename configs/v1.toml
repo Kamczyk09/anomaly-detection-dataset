@@ -4,7 +4,6 @@ num_samples = 1_299_200             # captures are cropped to this length; short
 
 [scene]
 num_anomalies = { dist = "choice", values = [3, 4, 5], weights = [1, 1, 1] }
-min_inside_fraction = 0.8           # an anomaly may cross the image edge, but at most 20% of it
 f_max_hz = 22e6                     # anomalies stay inside +/-f_max_hz (the image shows +/-24 MHz)
 min_duration_s = 2e-3               # shortest time window of an anomaly
 
@@ -40,6 +39,9 @@ bandwidth_hz = { dist = "loguniform", min = 120e3, max = 500e3 }
 
 [classes.chirp]
 ramp_s = 0.2e-3
+# At least 2 MHz (17 pixels), so a chirp never looks like a tone; at most 2 * f_max_hz
+sweep_hz = { dist = "uniform", min = 2e6, max = 44e6 }
+direction = { dist = "choice", values = [1, -1] }          # rising or falling
 thin_probability = 0.5
 bandwidth_hz = { dist = "loguniform", min = 120e3, max = 500e3 }
 
@@ -51,7 +53,7 @@ n_chirps = { dist = "choice", values = [2, 3, 4, 5] }      # chirps in the anoma
 duty_cycle = { dist = "uniform", min = 0.5, max = 0.9 }    # share of each period a chirp is on
 
 [classes.pulse]
-isr_db = { dist = "uniform", min = 0.0, max = 15.0 }   # short pulses need more peak power
+isr_global_db = { dist = "uniform", min = 0.0, max = 15.0 }   # global mode only: short pulses need more peak power
 period_s = { dist = "uniform", min = 0.5e-3, max = 3e-3 }
 width_s = { dist = "uniform", min = 0.1e-6, max = 0.5e-6 }
 

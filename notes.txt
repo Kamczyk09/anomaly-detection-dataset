@@ -1,3 +1,0 @@
-TODO:
-
-- This dataset will be used for testing of our self-supervised models.

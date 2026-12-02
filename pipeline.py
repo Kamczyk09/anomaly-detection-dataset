@@ -51,11 +51,30 @@ def draw(rng, spec):
 
 def _window_and_power(rng, cfg, kind, duration):
     """Start, stop [s] and isr [dB] of one anomaly; every class draws them the same way."""
-    min_duration = cfg["scene"]["min_duration_s"]
-    start = rng.uniform(0, duration - min_duration)
-    stop = rng.uniform(start + min_duration, duration)
-    isr_spec = cfg["classes"][kind].get("isr_db", cfg["power"]["isr_db"])
-    return {"start": start, "stop": stop, "isr": draw(rng, isr_spec)}
+    # Length first, then position: drawing start first would push anomalies towards the end
+    length = rng.uniform(cfg["scene"]["min_duration_s"], duration)
+    start = rng.uniform(0, duration - length)
+    return {"start": start, "stop": start + length, "isr": draw(rng, _isr_spec(cfg, kind))}
+
+
+def _isr_spec(cfg, kind):
+    """Config entry with the isr range of this class.
+
+    A class may have its own range for the global mode only: the local mode already measures
+    power where the anomaly is, so there one range is fair to every class.
+    """
+    if cfg["power"]["isr_mode"] == "global":
+        return cfg["classes"][kind].get("isr_global_db", cfg["power"]["isr_db"])
+    return cfg["power"]["isr_db"]
+
+
+def _sweep(rng, c, f_max):
+    """Start and stop frequency [Hz] of a chirp that stays inside +/-f_max."""
+    sweep = draw(rng, c["sweep_hz"])
+    f_low = rng.uniform(-f_max, f_max - sweep)
+    if draw(rng, c["direction"]) > 0:                   # +1 rising, -1 falling
+        return f_low, f_low + sweep
+    return f_low + sweep, f_low
 
 
 # One function per anomaly class: draws its parameters (as the add_* function expects them).
@@ -75,17 +94,15 @@ def sample_tone(rng, cfg, duration):
 
 def sample_chirp(rng, cfg, duration):
     c, f_max = cfg["classes"]["chirp"], cfg["scene"]["f_max_hz"]
-    return {"f_start": rng.uniform(-f_max, f_max), "f_stop": rng.uniform(-f_max, f_max),
+    f_start, f_stop = _sweep(rng, c, f_max)
+    return {"f_start": f_start, "f_stop": f_stop,
             "ramp": c["ramp_s"], "bandwidth_hz": _bandwidth(rng, c),
             **_window_and_power(rng, cfg, "chirp", duration)}
 
 
 def sample_chirp_train(rng, cfg, duration):
     c, f_max = cfg["classes"]["chirp_train"], cfg["scene"]["f_max_hz"]
-    sweep = draw(rng, c["sweep_hz"])
-    f_low = rng.uniform(-f_max, f_max - sweep)          # the whole sweep stays in band
-    direction = draw(rng, c["direction"])               # +1 rising, -1 falling
-    f_start, f_stop = (f_low, f_low + sweep) if direction > 0 else (f_low + sweep, f_low)
+    f_start, f_stop = _sweep(rng, c, f_max)
     return {"f_start": f_start, "f_stop": f_stop, "n_chirps": draw(rng, c["n_chirps"]),
             "duty_cycle": draw(rng, c["duty_cycle"]), "ramp": c["ramp_s"],
             **_window_and_power(rng, cfg, "chirp_train", duration)}
