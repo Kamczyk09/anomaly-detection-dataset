@@ -3,6 +3,7 @@ sample_rate_hz = 61.44e6
 num_samples = 1_299_200             # captures are cropped to this length; shorter files are excluded
 
 [scene]
+p_normal = 0.5                      # share of samples with no anomalies at all
 num_anomalies = { dist = "choice", values = [3, 4, 5], weights = [1, 1, 1] }
 f_max_hz = 22e6                     # anomalies stay inside +/-f_max_hz (the image shows +/-24 MHz)
 min_duration_s = 2e-3               # shortest time window of an anomaly

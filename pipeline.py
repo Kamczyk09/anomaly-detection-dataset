@@ -181,6 +181,13 @@ def local_isr_gain(p_anomaly, p_background, isr, fraction):
     return np.sqrt(10 ** (isr / 10) / measured)
 
 
+def draw_num_anomalies(rng, cfg):
+    """Number of anomalies in one sample: 0 (a normal sample) with probability p_normal."""
+    if rng.uniform() < cfg["scene"]["p_normal"]:
+        return 0
+    return draw(rng, cfg["scene"]["num_anomalies"])
+
+
 def add_random_anomalies(iq, fs, rng, cfg, p_background):
     """Add random anomalies to iq, as set in cfg.
 
@@ -188,7 +195,7 @@ def add_random_anomalies(iq, fs, rng, cfg, p_background):
     Returns (new iq, list of anomaly dicts, list of power maps of each anomaly alone).
     """
     duration = len(iq) / fs
-    n_anomalies = draw(rng, cfg["scene"]["num_anomalies"])
+    n_anomalies = draw_num_anomalies(rng, cfg)
     weights = cfg["scene"]["class_weights"]
     classes = list(weights)
     p = np.array([weights[k] for k in classes]) / sum(weights.values())
@@ -223,9 +230,11 @@ def add_random_anomalies(iq, fs, rng, cfg, p_background):
 
 
 def generate_spectrogram(path, cfg, rng):
-    """One spectrogram with random anomalies and its labels, from the capture at `path`.
+    """One spectrogram, normal or with random anomalies, and its labels, from the capture at `path`.
 
     Returns a dict:
+        is_normal      True if no anomaly was inserted. An anomaly that was inserted but is not
+                       visible still makes the sample not normal
         image_db       float (400, 400) spectrogram in dB, rows = time, columns = frequency
         semantic_mask  uint8 (400, 400) class id per pixel, 0 = background
         anomalies      list of dicts: type, class_id, parameters, visible, mask_pixels and,
@@ -243,7 +252,8 @@ def generate_spectrogram(path, cfg, rng):
 
     class_ids = [a["class_id"] for a in anomalies]
     image_db, duration_ms = iq_to_spectrogram(mixed, fs)
-    return {"image_db": image_db,
+    return {"is_normal": len(anomalies) == 0,
+            "image_db": image_db,
             "semantic_mask": semantic_mask(p_anomalies, class_ids, p_background, threshold_db),
             "anomalies": anomalies,
             "duration_ms": duration_ms}
