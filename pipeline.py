@@ -2,8 +2,10 @@
 
 Usage:
     cfg = load_config("configs/v1.toml")
+    captures = catalogue.load_catalogue("data/catalogue.csv")
     rng = np.random.default_rng(seed)
-    sample = generate_spectrogram("data/iq/IQ_....bin", cfg, rng)
+    sample = generate_random_sample(captures, cfg, rng)          # random background
+    sample = generate_spectrogram("data/iq/IQ_....bin", cfg, rng)  # or a chosen one
 
 `sample` holds the image, the semantic mask and one dict per inserted anomaly (its type, all
 its parameters and its labels).
@@ -257,3 +259,16 @@ def generate_spectrogram(path, cfg, rng):
             "semantic_mask": semantic_mask(p_anomalies, class_ids, p_background, threshold_db),
             "anomalies": anomalies,
             "duration_ms": duration_ms}
+
+
+def generate_random_sample(captures, cfg, rng):
+    """generate_spectrogram on a background drawn uniformly from the catalogue.
+
+    captures: usable rows of the catalogue (catalogue.load_catalogue). The result also says
+    which capture and band the background came from.
+    """
+    capture = captures[rng.integers(len(captures))]
+    sample = generate_spectrogram(capture["path"], cfg, rng)
+    sample["source_capture"] = capture["source_capture"]
+    sample["band"] = capture["band"]
+    return sample
