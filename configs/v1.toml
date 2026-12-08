@@ -36,7 +36,7 @@ thin_probability = 0.5              # share of tones that stay a thin line (band
 # like OFDM (at least 1 MHz). Any distribution works here, e.g.:
 #   dist = "loguniform": every factor of 2 in width is equally likely (more thin-ish lines)
 #   dist = "uniform":    every width is equally likely (more lines near the maximum)
-bandwidth_hz = { dist = "loguniform", min = 120e3, max = 500e3 }
+bandwidth_hz = { dist = "uniform", min = 120e3, max = 500e3 }
 
 [classes.chirp]
 ramp_s = 0.2e-3
