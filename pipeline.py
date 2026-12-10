@@ -1,14 +1,16 @@
-"""Random anomaly pipeline: one spectrogram with random anomalies, driven by a TOML config.
+"""Random anomaly pipeline, driven by a TOML config, in two separate stages:
+
+1. sample_scene: draw everything random about one sample (background, anomalies, all their
+   parameters) into a scene, a plain dict that can be saved as one line of scenes.jsonl.
+2. render_scene: turn a scene into a spectrogram and its labels. Nothing random happens here,
+   so the same scene always gives the same result.
 
 Usage:
     cfg = load_config("configs/v1.toml")
     captures = catalogue.load_catalogue("data/catalogue.csv")
-    rng = np.random.default_rng(seed)
-    sample = generate_random_sample(captures, cfg, rng)          # random background
-    sample = generate_spectrogram("data/iq/IQ_....bin", cfg, rng)  # or a chosen one
-
-`sample` holds the image, the semantic mask and one dict per inserted anomaly (its type, all
-its parameters and its labels).
+    scene = sample_scene(sample_id=17, captures=captures, cfg=cfg, global_seed=0)
+    sample = render_scene(scene, cfg)
+    sample = generate_spectrogram("data/iq/IQ_....bin", cfg, rng)  # shortcut: a chosen background
 """
 import tomllib
 
@@ -16,7 +18,7 @@ import numpy as np
 
 from anomalies import (add_tone, add_chirp, add_chirp_train, add_pulse, add_comb, add_ofdm,
                        add_fsk)
-from labels import anomaly_labels, semantic_mask
+from labels import anomaly_labels, instance_map, semantic_mask
 from spectrogram import iq_to_spectrogram, power_map
 
 
@@ -155,8 +157,8 @@ ANOMALY_TYPES = {
     "fsk": (sample_fsk, add_fsk),
 }
 
-# These classes draw random numbers themselves (OFDM/FSK symbols, the noise that makes a tone or
-# chirp thick), so they also need the random generator
+# These classes draw random numbers while rendering (OFDM/FSK symbols, the noise that makes a
+# tone or chirp thick). Their scene entry holds a seed for that, so rendering stays repeatable
 NEEDS_RNG = {"tone", "chirp", "ofdm", "fsk"}
 
 # Fixed class ids used in the masks; 0 is the background. Never renumber existing classes.
@@ -190,85 +192,105 @@ def draw_num_anomalies(rng, cfg):
     return draw(rng, cfg["scene"]["num_anomalies"])
 
 
-def add_random_anomalies(iq, fs, rng, cfg, p_background):
-    """Add random anomalies to iq, as set in cfg.
+def draw_anomalies(rng, cfg):
+    """Classes and parameters of all anomalies of one sample, as a list of dicts.
 
-    p_background: power map of the clean iq (needed for the local ISR).
-    Returns (new iq, list of anomaly dicts, list of power maps of each anomaly alone).
+    Every dict holds the type, all parameters of its add_* function and a seed for the random
+    numbers the anomaly needs while rendering.
     """
-    duration = len(iq) / fs
-    n_anomalies = draw_num_anomalies(rng, cfg)
+    duration = cfg["capture"]["num_samples"] / cfg["capture"]["sample_rate_hz"]
     weights = cfg["scene"]["class_weights"]
     classes = list(weights)
     p = np.array([weights[k] for k in classes]) / sum(weights.values())
 
-    isr_mode = cfg["power"]["isr_mode"]
-    if isr_mode not in ("global", "local"):
-        raise ValueError(f'isr_mode must be "global" or "local", not "{isr_mode}"')
-
-    mixed = iq.copy()
     anomalies = []
-    p_anomalies = []
-    for _ in range(n_anomalies):
+    for _ in range(draw_num_anomalies(rng, cfg)):
         kind = str(rng.choice(classes, p=p))
-        sample_params, add_anomaly = ANOMALY_TYPES[kind]
-        params = sample_params(rng, cfg, duration)
-
-        extra = {"rng": rng} if kind in NEEDS_RNG else {}
-        # Each anomaly is made against the clean recording, so `isr` always refers to the
-        # recording itself and not to the anomalies added before it
-        anomaly_alone = add_anomaly(iq, fs, **params, **extra) - iq
-        p_anomaly, _ = power_map(anomaly_alone, fs)
-        if isr_mode == "local":
-            gain = local_isr_gain(p_anomaly, p_background, params["isr"],
-                                  cfg["power"]["local_fraction"])
-            anomaly_alone = anomaly_alone * gain
-            p_anomaly = p_anomaly * gain ** 2
-        mixed += anomaly_alone
-
-        anomalies.append({"type": kind, "class_id": CLASS_IDS[kind], **params})
-        p_anomalies.append(p_anomaly)
-    return mixed, anomalies, p_anomalies
+        params = ANOMALY_TYPES[kind][0](rng, cfg, duration)
+        anomalies.append({"type": kind, **params, "seed": int(rng.integers(2 ** 32))})
+    return anomalies
 
 
-def generate_spectrogram(path, cfg, rng):
-    """One spectrogram, normal or with random anomalies, and its labels, from the capture at `path`.
+def sample_scene(sample_id, captures, cfg, global_seed):
+    """Everything random about one sample, as a dict that can be saved as JSON.
+
+    The random generator depends only on (global_seed, sample_id), so sample 17 is the same
+    whether 100 or 10,000 samples are drawn, and in whatever order.
+    captures: usable rows of the catalogue (catalogue.load_catalogue).
+    """
+    rng = np.random.default_rng([global_seed, sample_id])
+    capture = captures[rng.integers(len(captures))]
+    return {"sample_id": sample_id,
+            "global_seed": global_seed,
+            "source_capture": capture["source_capture"],
+            "band": capture["band"],
+            "path": capture["path"],
+            "anomalies": draw_anomalies(rng, cfg)}
+
+
+def render_anomaly(iq, fs, anomaly):
+    """The anomaly alone (without the background), from its scene entry."""
+    kind = anomaly["type"]
+    params = {k: v for k, v in anomaly.items() if k not in ("type", "seed")}
+    if kind in NEEDS_RNG:
+        params["rng"] = np.random.default_rng(anomaly["seed"])
+    # Each anomaly is made against the clean recording, so `isr` always refers to the
+    # recording itself and not to the anomalies added before it
+    return ANOMALY_TYPES[kind][1](iq, fs, **params) - iq
+
+
+def render_scene(scene, cfg):
+    """Spectrogram and labels of one scene. Nothing random happens here.
 
     Returns a dict:
         is_normal      True if no anomaly was inserted. An anomaly that was inserted but is not
                        visible still makes the sample not normal
         image_db       float (400, 400) spectrogram in dB, rows = time, columns = frequency
         semantic_mask  uint8 (400, 400) class id per pixel, 0 = background
-        anomalies      list of dicts: type, class_id, parameters, visible, mask_pixels and,
-                       if visible, the box in pixels (x0, y0, x1, y1) and in Hz / s
+        instance_mask  uint8 (400, 400) number of the anomaly per pixel: 1 = anomalies[0],
+                       2 = anomalies[1], ..., 0 = background
+        anomalies      the scene's anomaly dicts plus class_id, visible, mask_pixels and, if
+                       visible, the box in pixels (x0, y0, x1, y1) and in Hz / s
         duration_ms    time covered by the image
+    and the scene's sample_id, source_capture and band, if it has them.
     """
+    isr_mode = cfg["power"]["isr_mode"]
+    if isr_mode not in ("global", "local"):
+        raise ValueError(f'isr_mode must be "global" or "local", not "{isr_mode}"')
     fs = cfg["capture"]["sample_rate_hz"]
     threshold_db = cfg["labels"]["mask_threshold_db"]
-    iq = read_capture(path, cfg["capture"]["num_samples"])
+    iq = read_capture(scene["path"], cfg["capture"]["num_samples"])
     p_background, _ = power_map(iq, fs)
 
-    mixed, anomalies, p_anomalies = add_random_anomalies(iq, fs, rng, cfg, p_background)
-    for anomaly, p_anomaly in zip(anomalies, p_anomalies):
-        anomaly.update(anomaly_labels(p_anomaly, p_background, threshold_db, fs))
+    mixed = iq.copy()
+    anomalies = []
+    p_anomalies = []
+    for anomaly in scene["anomalies"]:
+        anomaly_alone = render_anomaly(iq, fs, anomaly)
+        p_anomaly, _ = power_map(anomaly_alone, fs)
+        if isr_mode == "local":
+            gain = local_isr_gain(p_anomaly, p_background, anomaly["isr"],
+                                  cfg["power"]["local_fraction"])
+            anomaly_alone = anomaly_alone * gain
+            p_anomaly = p_anomaly * gain ** 2
+        mixed += anomaly_alone
+        labels = anomaly_labels(p_anomaly, p_background, threshold_db, fs)
+        anomalies.append({**anomaly, "class_id": CLASS_IDS[anomaly["type"]], **labels})
+        p_anomalies.append(p_anomaly)
 
     class_ids = [a["class_id"] for a in anomalies]
     image_db, duration_ms = iq_to_spectrogram(mixed, fs)
-    return {"is_normal": len(anomalies) == 0,
-            "image_db": image_db,
-            "semantic_mask": semantic_mask(p_anomalies, class_ids, p_background, threshold_db),
-            "anomalies": anomalies,
-            "duration_ms": duration_ms}
-
-
-def generate_random_sample(captures, cfg, rng):
-    """generate_spectrogram on a background drawn uniformly from the catalogue.
-
-    captures: usable rows of the catalogue (catalogue.load_catalogue). The result also says
-    which capture and band the background came from.
-    """
-    capture = captures[rng.integers(len(captures))]
-    sample = generate_spectrogram(capture["path"], cfg, rng)
-    sample["source_capture"] = capture["source_capture"]
-    sample["band"] = capture["band"]
+    sample = {key: scene[key] for key in ("sample_id", "source_capture", "band") if key in scene}
+    sample.update({"is_normal": len(anomalies) == 0,
+                   "image_db": image_db,
+                   "semantic_mask": semantic_mask(p_anomalies, class_ids, p_background,
+                                                  threshold_db),
+                   "instance_mask": instance_map(p_anomalies, p_background, threshold_db),
+                   "anomalies": anomalies,
+                   "duration_ms": duration_ms})
     return sample
+
+
+def generate_spectrogram(path, cfg, rng):
+    """Shortcut for trying things out: random anomalies on the capture at `path`, rendered."""
+    return render_scene({"path": path, "anomalies": draw_anomalies(rng, cfg)}, cfg)

@@ -23,19 +23,27 @@ def instance_mask(p_anomaly, p_background, threshold_db):
     return p_anomaly > p_background * 10 ** (threshold_db / 10)
 
 
-def semantic_mask(p_anomalies, class_ids, p_background, threshold_db):
-    """uint8 (400, 400) mask: class id of the anomaly in each pixel, 0 = background.
+def instance_map(p_anomalies, p_background, threshold_db):
+    """uint8 (400, 400) map: in each pixel the number of the anomaly there (1 = first anomaly
+    of the sample, 2 = second, ...), 0 = background.
 
     Where anomalies overlap, the pixel goes to the one with the largest P_k / P_bg.
     """
-    semantic = np.zeros(p_background.shape, dtype=np.uint8)
+    instances = np.zeros(p_background.shape, dtype=np.uint8)
     if len(p_anomalies) == 0:
-        return semantic
+        return instances
     ratios = np.stack(p_anomalies) / p_background          # (n_anomalies, 400, 400)
     strongest = np.argmax(ratios, axis=0)
     above = np.max(ratios, axis=0) > 10 ** (threshold_db / 10)
-    semantic[above] = np.array(class_ids)[strongest[above]]
-    return semantic
+    instances[above] = strongest[above] + 1
+    return instances
+
+
+def semantic_mask(p_anomalies, class_ids, p_background, threshold_db):
+    """uint8 (400, 400) mask: class id of the anomaly in each pixel, 0 = background."""
+    instances = instance_map(p_anomalies, p_background, threshold_db)
+    class_of_instance = np.array([0] + list(class_ids), dtype=np.uint8)  # instance 0 = background
+    return class_of_instance[instances]
 
 
 def bounding_box(mask):
