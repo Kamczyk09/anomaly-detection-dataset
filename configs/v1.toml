@@ -33,6 +33,7 @@ mask_threshold_db = 0.0             # default threshold for instance and semanti
 # Number type of the stored images (power in dB). float16 keeps about 0.01-0.03 dB of precision
 # and halves the size; use "float32" for full precision
 image_dtype = "float16"
+shard_size = 200                    # samples per shard: the unit of parallel work and of resuming
 
 [classes.tone]
 ramp_s = 0.2e-3                     # smooth on/off time
