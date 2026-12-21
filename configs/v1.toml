@@ -17,6 +17,30 @@ comb = 1.0
 ofdm = 1.0
 fsk = 1.0
 
+# The band is drawn first, then one of its recordings, so equal weights give every band the same
+# share however many recordings it has. 0 leaves a band out. Every band in the catalogue needs a
+# weight; bands that are not in the catalogue are ignored
+[scene.band_weights]
+27_LTE_1 = 1.0
+31_LTE_1 = 1.0
+36_LTE_1 = 1.0
+36_LTE_2 = 1.0
+38_LTE_1 = 1.0
+38_LTE_2 = 1.0
+38_LTE_4 = 1.0
+42_LTE_1 = 1.0
+42_LTE_2 = 1.0
+47_LTE_2 = 1.0
+47_LTE_3 = 1.0
+47_LTE_5 = 1.0
+51_5G_1 = 1.0
+51_5G_2 = 1.0
+51_5G_3 = 1.0
+51_5G_4 = 1.0
+51_5G_5 = 1.0
+51_5G_6 = 1.0
+51_5G_7 = 1.0
+
 [power]
 isr_db = { dist = "uniform", min = -10.0, max = 10.0 }
 # Where isr_db is measured:

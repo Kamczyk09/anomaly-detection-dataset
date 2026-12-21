@@ -1,11 +1,12 @@
 """Scenes: drawn reproducibly, saved and read back, and rendered the same way every time."""
 import copy
 import json
+from collections import Counter
 
 import numpy as np
 import pytest
 
-from pipeline import NEEDS_RNG, load_config, render_scene, sample_scene
+from pipeline import NEEDS_RNG, draw_capture, load_config, render_scene, sample_scene
 from scenes import read_scenes, sample_scenes, write_scenes
 
 
@@ -13,6 +14,7 @@ from scenes import read_scenes, sample_scenes, write_scenes
 def cfg():
     cfg = copy.deepcopy(load_config("configs/v1.toml"))
     cfg["scene"]["p_normal"] = 0.0
+    cfg["scene"]["band_weights"] = {"band_0": 1.0, "band_1": 1.0}
     return cfg
 
 
@@ -47,6 +49,39 @@ def test_every_sample_is_drawn_separately(captures, cfg):
 
 def test_global_seed_changes_the_samples(captures, cfg):
     assert sample_scenes(10, captures, cfg, 0) != sample_scenes(10, captures, cfg, 1)
+
+
+def band_counts(cfg, n=2000):
+    """How often each band is drawn when band_0 has 90 recordings and band_1 only 10."""
+    captures = ([{"band": "band_0", "path": f"a{i}"} for i in range(90)]
+                + [{"band": "band_1", "path": f"b{i}"} for i in range(10)])
+    rng = np.random.default_rng(0)
+    return Counter(draw_capture(rng, captures, cfg)["band"] for _ in range(n))
+
+
+def test_equal_weights_give_equal_shares_whatever_the_band_size(cfg):
+    assert band_counts(cfg)["band_0"] / 2000 == pytest.approx(0.5, abs=0.05)
+
+
+def test_band_weights_set_the_shares(cfg):
+    cfg["scene"]["band_weights"] = {"band_0": 1.0, "band_1": 3.0}
+    assert band_counts(cfg)["band_1"] / 2000 == pytest.approx(0.75, abs=0.05)
+
+
+def test_band_with_weight_zero_is_never_drawn(cfg):
+    cfg["scene"]["band_weights"] = {"band_0": 0.0, "band_1": 1.0}
+    assert band_counts(cfg) == {"band_1": 2000}
+
+
+def test_band_in_the_config_but_not_in_the_catalogue_is_ignored(cfg):
+    cfg["scene"]["band_weights"]["not_downloaded"] = 100.0
+    assert set(band_counts(cfg)) == {"band_0", "band_1"}
+
+
+def test_band_without_a_weight_is_an_error(cfg):
+    del cfg["scene"]["band_weights"]["band_1"]
+    with pytest.raises(ValueError, match="band_1"):
+        band_counts(cfg)
 
 
 def test_scene_survives_a_trip_through_the_file(captures, cfg, tmp_path):

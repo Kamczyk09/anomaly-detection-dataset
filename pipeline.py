@@ -211,6 +211,23 @@ def draw_anomalies(rng, cfg):
     return anomalies
 
 
+def draw_capture(rng, captures, cfg):
+    """One background recording: first the band (by band_weights), then a recording of that band."""
+    weights = cfg["scene"]["band_weights"]
+    present = {capture["band"] for capture in captures}
+    missing = present - set(weights)
+    if missing:
+        raise ValueError(f"bands without a weight in scene.band_weights: {sorted(missing)}")
+
+    bands = [band for band in weights if band in present]
+    p = np.array([weights[band] for band in bands])
+    if p.sum() <= 0:
+        raise ValueError("every band in the catalogue has weight 0 in scene.band_weights")
+    band = rng.choice(bands, p=p / p.sum())
+    in_band = [capture for capture in captures if capture["band"] == band]
+    return in_band[rng.integers(len(in_band))]
+
+
 def sample_scene(sample_id, captures, cfg, global_seed):
     """Everything random about one sample, as a dict that can be saved as JSON.
 
@@ -219,7 +236,7 @@ def sample_scene(sample_id, captures, cfg, global_seed):
     captures: usable rows of the catalogue (catalogue.load_catalogue).
     """
     rng = np.random.default_rng([global_seed, sample_id])
-    capture = captures[rng.integers(len(captures))]
+    capture = draw_capture(rng, captures, cfg)
     return {"sample_id": sample_id,
             "global_seed": global_seed,
             "source_capture": capture["source_capture"],

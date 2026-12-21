@@ -37,8 +37,8 @@ If step 3 is interrupted, run the same command again: finished shards are kept. 
 many samples are normal and which bands and classes were drawn, so the settings can be checked
 before step 3.
 
-All settings (share of normal images, anomalies per image, classes, power, line thickness, ...)
-are in `configs/v1.toml`, with comments. `[power] isr_mode` chooses how anomaly power is measured;
+All settings (share of normal images, anomalies per image, classes, bands, power, line
+thickness, ...) are in `configs/v1.toml`, with comments. `[power] isr_mode` chooses how anomaly power is measured;
 see `.claude/DESIGN.md`, section 7.
 
 ## What a dataset contains
@@ -91,3 +91,4 @@ results of the difficulty calibration.
 | `labels.py` | masks and boxes |
 | `configs/v1.toml` | all settings |
 | `tests/` | `pytest` tests |
+| `colab/` | Colab notebooks that copy the full WASD archive to your Google Drive and extract a sample of recordings |

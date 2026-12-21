@@ -30,6 +30,7 @@ def inputs(tmp_path_factory):
     config_path = root / "config.toml"
     config_path.write_text(text)
     cfg = load_config(config_path)
+    cfg["scene"]["band_weights"] = {"band_0": 1.0, "band_1": 1.0}
     scenes = sample_scenes(7, captures, cfg, 0)
     assert any(not s["anomalies"] for s in scenes) and any(s["anomalies"] for s in scenes)
     scenes_path = root / "scenes.jsonl"
