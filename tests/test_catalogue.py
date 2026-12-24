@@ -7,7 +7,7 @@ import pytest
 from catalogue import build_catalogue, load_catalogue, parse_capture_time, write_catalogue
 from pipeline import load_config, render_scene, sample_scene
 
-N = 1_299_200
+N = 1_300_000
 
 
 @pytest.fixture

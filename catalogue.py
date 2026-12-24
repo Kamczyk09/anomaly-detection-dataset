@@ -6,7 +6,7 @@ The files are only looked at, never opened for writing. Expected layout (as in t
     <root>/<band>/IQ_<timestamp>.json      metadata, optional
 
 Usage:
-    python catalogue.py --root <folder with band folders> --config configs/v1.toml --out data/catalogue.csv
+    python catalogue.py --root <folder with band folders> --config configs/v3.toml --out data/catalogue.csv
 """
 import argparse
 import csv
@@ -17,7 +17,7 @@ from pathlib import Path
 from pipeline import load_config
 
 COLUMNS = ["source_capture", "path", "band", "capture_time", "num_samples", "sample_rate_hz",
-           "center_freq_hz", "has_metadata", "included", "exclude_reason"]
+           "center_freq_hz", "level_offset_db", "has_metadata", "included", "exclude_reason"]
 
 BYTES_PER_SAMPLE = 8      # one complex sample = int32 I + int32 Q
 KNOWN_IQ_DATAFORM = 2     # the only value we checked against the data: interleaved int32
@@ -69,6 +69,7 @@ def describe_capture(bin_path, cfg):
             "num_samples": num_samples,
             "sample_rate_hz": "" if metadata is None else metadata["sampling_frequency"],
             "center_freq_hz": "" if metadata is None else metadata["frequency"],
+            "level_offset_db": "" if metadata is None else metadata.get("iq_level_offset", ""),
             "has_metadata": metadata is not None,
             "included": reason == "",
             "exclude_reason": reason}
@@ -112,7 +113,7 @@ def print_summary(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", required=True, help="folder containing one folder per band")
-    parser.add_argument("--config", default="configs/v1.toml")
+    parser.add_argument("--config", default="configs/v3.toml")
     parser.add_argument("--out", default="data/catalogue.csv")
     args = parser.parse_args()
 

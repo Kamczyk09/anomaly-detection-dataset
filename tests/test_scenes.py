@@ -25,7 +25,7 @@ def captures(tmp_path_factory):
     for i in range(2):
         path = tmp_path_factory.mktemp("iq") / f"IQ_{i}.bin"
         rng = np.random.default_rng(i)
-        (rng.standard_normal(2 * 1_299_200) * 500).astype(np.int32).tofile(path)
+        (rng.standard_normal(2 * 1_300_000) * 500).astype(np.int32).tofile(path)
         rows.append({"source_capture": path.name, "band": f"band_{i}", "path": str(path)})
     return rows
 

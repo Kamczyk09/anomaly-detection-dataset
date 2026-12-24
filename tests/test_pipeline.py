@@ -4,13 +4,13 @@ import copy
 import numpy as np
 import pytest
 
-from pipeline import (ANOMALY_TYPES, CLASS_IDS, anomaly_pixels, draw, draw_anomalies,
+from pipeline import (ANOMALY_TYPES, CLASS_IDS, anomaly_pixels, band_to_global_isr, draw, draw_anomalies,
                       draw_num_anomalies, generate_spectrogram, load_config, local_isr_gain,
                       read_capture, render_anomaly)
 from spectrogram import iq_to_spectrogram, power_map
 
 FS = 61.44e6
-DURATION = 1_299_200 / FS
+DURATION = 1_300_000 / FS
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def capture(tmp_path_factory):
     """Path of a .bin file with noise, in the format of the real recordings."""
     path = tmp_path_factory.mktemp("iq") / "noise.bin"
     rng = np.random.default_rng(0)
-    (rng.standard_normal(2 * 1_299_200) * 500).astype(np.int32).tofile(path)
+    (rng.standard_normal(2 * 1_300_000) * 500).astype(np.int32).tofile(path)
     return path
 
 
@@ -103,7 +103,7 @@ def test_same_seed_gives_same_sample(capture, cfg):
 def test_normal_sample_is_the_clean_image(capture, cfg):
     cfg["scene"]["p_normal"] = 1.0
     sample = generate_spectrogram(capture, cfg, np.random.default_rng(0))
-    clean, _ = iq_to_spectrogram(read_capture(capture, 1_299_200), FS)
+    clean, _ = iq_to_spectrogram(read_capture(capture, 1_300_000), FS)
     assert np.array_equal(sample["image_db"], clean)
     assert not sample["semantic_mask"].any() and sample["anomalies"] == []
     assert sample["is_normal"]
@@ -131,7 +131,7 @@ def test_local_isr_hits_its_target(kind, capture, cfg):
     cfg["power"]["isr_mode"] = "local"
     cfg["scene"]["num_anomalies"] = 1
     cfg["scene"]["class_weights"] = {kind: 1.0}
-    iq = read_capture(capture, 1_299_200)
+    iq = read_capture(capture, 1_300_000)
     p_background, _ = power_map(iq, FS)
     [anomaly] = draw_anomalies(np.random.default_rng(3), cfg)
     alone = render_anomaly(iq, FS, anomaly)
@@ -154,4 +154,74 @@ def test_short_capture_is_refused(tmp_path):
     path = tmp_path / "short.bin"
     np.zeros(100, dtype=np.int32).tofile(path)
     with pytest.raises(ValueError):
-        read_capture(path, 1_299_200)
+        read_capture(path, 1_300_000)
+
+
+@pytest.fixture
+def cfg_v2():
+    """The config matched to WASD, which uses the optional settings of a class."""
+    return copy.deepcopy(load_config("configs/v2.toml"))
+
+
+@pytest.mark.parametrize("kind", ANOMALY_TYPES)
+def test_v2_samples_stay_inside_the_recording_and_band(kind, cfg_v2):
+    f_max = cfg_v2["classes"][kind].get("f_max_hz", cfg_v2["scene"]["f_max_hz"])
+    for p in draw_many(kind, cfg_v2):
+        low, high = frequency_limits(p)
+        assert -f_max - 1 <= low <= high <= f_max + 1
+        assert 0 <= p["start"] and p["stop"] <= DURATION + 1e-12
+        assert p["stop"] - p["start"] >= cfg_v2["scene"]["min_duration_s"] - 1e-12
+
+
+def test_overrun_cuts_anomalies_at_the_edges(cfg_v2):
+    tones = draw_many("tone", cfg_v2)
+    at_start = np.array([p["start"] == 0 for p in tones])
+    at_end = np.array([p["stop"] == DURATION for p in tones])
+    assert np.mean(at_start) == pytest.approx(np.mean(at_end), abs=0.05)     # symmetric
+    assert 0.2 < np.mean(at_start & at_end) < 0.4                            # whole recording
+    assert not any(p["start"] == 0 for p in draw_many("pulse", cfg_v2))      # overrun_s = 0
+
+
+def test_triangular_favours_small_values():
+    rng = np.random.default_rng(0)
+    x = np.array([draw(rng, {"dist": "triangular", "min": 1.0, "max": 5.0}) for _ in range(5000)])
+    assert x.min() >= 1 and x.max() <= 5
+    assert np.mean(x) == pytest.approx(1 + 4 / 3, abs=0.05)
+
+
+def test_reference_width_makes_pulses_equally_bright(cfg_v2):
+    iq = np.random.default_rng(0).standard_normal((2, 1_300_000)).T @ np.array([1, 1j]) * 500
+    cfg_v2["classes"]["pulse"]["isr_global_db"] = 20.0
+    peaks = []
+    for width_s in (33e-9, 163e-9, 300e-9):
+        cfg_v2["classes"]["pulse"]["width_s"] = width_s
+        p = ANOMALY_TYPES["pulse"][0](np.random.default_rng(0), cfg_v2, DURATION)
+        peaks.append(10 * np.log10(power_map(render_anomaly(iq, FS, {"type": "pulse", **p}), FS)[0].max()))
+    assert np.ptp(peaks) < 1.0
+
+
+def test_band_isr_ignores_the_power_of_the_recording():
+    """The same scene on a recording 20 dB stronger gives an anomaly of the same power."""
+    cfg = load_config("configs/v3.toml")
+    noise = np.random.default_rng(0).standard_normal((2, 1_300_000)).T @ np.array([1, 1j]) * 500
+    tone = {"type": "tone", "freq": 1e6, "ramp": 0.2e-3, "bandwidth_hz": 0.0, "start": 2e-3,
+            "stop": 18e-3, "isr": 3.0, "seed": 0}
+    for iq in (noise, 10 * noise):
+        isr = band_to_global_isr(tone, "36_LTE_2", iq, cfg)
+        alone = render_anomaly(iq, FS, {**tone, "isr": isr})
+        middle = alone[len(alone) // 2 - 1000: len(alone) // 2 + 1000]
+        power_db = 10 * np.log10(np.mean(np.abs(middle) ** 2))
+        assert power_db == pytest.approx(cfg["power"]["band_level_db"]["36_LTE_2"] + 3.0, abs=0.01)
+
+
+def test_band_isr_needs_a_level_for_the_band():
+    cfg = load_config("configs/v3.toml")
+    with pytest.raises(ValueError, match="no_such_band"):
+        band_to_global_isr({"type": "tone", "isr": 0.0}, "no_such_band", np.ones(10), cfg)
+
+
+def test_v3_has_a_level_for_every_band_and_keeps_the_rest_of_v2(cfg_v2):
+    v3 = load_config("configs/v3.toml")
+    assert set(v3["power"]["band_level_db"]) == set(v3["scene"]["band_weights"])
+    assert v3["scene"] == cfg_v2["scene"]
+    assert all(v3["classes"][k] == cfg_v2["classes"][k] for k in v3["classes"] if k not in ("pulse", "chirp"))

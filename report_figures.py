@@ -5,6 +5,8 @@ matplotlib.use("Agg")       # files only, no window
 import matplotlib.pyplot as plt
 import numpy as np
 
+from spectrogram import stored_to_db
+
 EXTENT = [-24, 24, 21.1, 0]     # frequency [MHz] left to right, time [ms] top to bottom
 
 
@@ -16,7 +18,7 @@ def save(fig, out, name, dpi=80):
 
 
 def show_image(ax, image, title):
-    image = np.asarray(image, dtype=np.float32)
+    image = stored_to_db(image)
     ax.imshow(image, cmap="magma", aspect="auto", extent=EXTENT,
               vmin=np.percentile(image, 1), vmax=np.percentile(image, 99.9))
     ax.set_title(title, fontsize=8)

@@ -32,7 +32,7 @@ def test_box_in_physical_units():
     p[10, 200] = 2.0
     labels = anomaly_labels(p, np.ones((400, 400)), 0.0, 61.44e6)
     assert (labels["f_lo_hz"], labels["f_hi_hz"]) == (0.0, 120e3)
-    assert np.isclose(labels["t_end_s"] - labels["t_start_s"], 52.67e-6, atol=1e-8)
+    assert np.isclose(labels["t_end_s"] - labels["t_start_s"], 52.73e-6, atol=1e-8)
 
 
 def test_instance_map_numbers_anomalies_from_one():

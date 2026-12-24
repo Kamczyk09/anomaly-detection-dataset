@@ -1,0 +1,144 @@
+# Like v2.toml, but the power follows the WASD rule: isr_mode = "band", ISR -10 to 10 dB.
+# Settings matched to the published WASD anomalies: the segmentation dataset of the
+# anomaly-detection project (47,500 images with metadata, 71,124 anomalies). "WASD:" marks a value
+# measured there. How it was measured: .claude/DESIGN.md, section 4.4
+
+[capture]
+sample_rate_hz = 61.44e6
+num_samples = 1_300_000             # captures are cropped to this length; shorter files are excluded
+
+[scene]
+p_normal = 0.25                     # share of samples with no anomalies at all; WASD: 25.1%
+num_anomalies = { dist = "choice", values = [1, 2, 3], weights = [1, 1, 1] }   # WASD: equal
+f_max_hz = 22e6                     # anomalies stay inside +/-f_max_hz (the image shows +/-24 MHz)
+min_duration_s = 1.3e-3             # shortest time window of an anomaly; WASD: 1.3 ms
+
+[scene.class_weights]              # WASD: only tone, chirp and pulse, equally often
+tone = 1.0
+chirp = 1.0
+pulse = 1.0
+chirp_train = 0.0
+comb = 0.0
+ofdm = 0.0
+fsk = 0.0
+
+
+# Every band in the catalogue needs a weight; bands that are not in the catalogue are ignored.
+# "almost empty": in a typical recording fewer than 0.1% of the spectrogram pixels are more than
+# 6 dB above the noise floor (measured on 40 random recordings per band)
+[scene.band_weights]
+27_LTE_1 = 1.0
+31_LTE_1 = 1.0
+36_LTE_1 = 1.0                      # almost empty
+36_LTE_2 = 1.0                      # almost empty
+38_LTE_1 = 1.0
+38_LTE_2 = 1.0
+38_LTE_4 = 1.0                      # almost empty
+42_LTE_1 = 1.0
+42_LTE_2 = 1.0
+47_LTE_2 = 1.0                      # almost empty
+47_LTE_3 = 1.0
+47_LTE_5 = 1.0                      # almost empty
+51_5G_1 = 1.0
+51_5G_2 = 1.0
+51_5G_3 = 1.0
+51_5G_4 = 1.0
+51_5G_5 = 1.0
+51_5G_6 = 1.0
+51_5G_7 = 1.0
+
+[power]
+isr_db = { dist = "uniform", min = -10.0, max = 10.0 }     # WASD: -10 to 10 dB in 2 dB steps
+# Where isr_db is measured:
+#   "global": anomaly power while it is on / average power of the whole recording
+#   "local":  anomaly power / background power, both summed only over the spectrogram
+#             pixels where the anomaly is (the pixels holding local_fraction of its energy)
+#   "band":   anomaly power / a fixed level of the band ([power.band_level_db]), as in WASD
+isr_mode = "band"                   # "global", "local" or "band"
+local_fraction = 0.95
+
+# Power of an anomaly at 0 dB, in dB of the IQ samples (10 log10 of the mean of |iq|^2). Measured
+# from 300 tones per band in the main WASD file, on the exact scale of its images; good to about
+# 0.3 dB. The formula behind these levels is not known
+[power.band_level_db]
+27_LTE_1 = 60.6
+31_LTE_1 = 54.8
+36_LTE_1 = 40.9
+36_LTE_2 = 41.7
+38_LTE_1 = 53.4
+38_LTE_2 = 42.4
+38_LTE_4 = 51.8
+42_LTE_1 = 52.2
+42_LTE_2 = 41.5
+47_LTE_2 = 49.4
+47_LTE_3 = 48.3
+47_LTE_5 = 44.3
+51_5G_1 = 44.9
+51_5G_2 = 38.5
+51_5G_3 = 39.2
+51_5G_4 = 39.3
+51_5G_5 = 40.8
+51_5G_6 = 42.1
+51_5G_7 = 41.8
+
+[labels]
+mask_threshold_db = 0.0             # default threshold for instance and semantic masks
+
+[output]
+# Number type of the stored images. "uint16": the format of the WASD images, value / 336.08 = dB.
+# "float32": dB directly, twice the size
+image_dtype = "uint16"
+shard_size = 200                    # samples per shard: the unit of parallel work and of resuming
+
+[classes.tone]
+ramp_s = 0.2e-3                     # smooth on/off time
+f_max_hz = 23e6                     # WASD: -21.7 to 23.3 MHz
+# Drawn longer than the recording (21.1 ms) on purpose: tones often start before it or end after it
+duration_s = { dist = "uniform", min = 11e-3, max = 37e-3 }
+overrun_s = 14e-3
+thin_probability = 1.0              # WASD: always a thin line, 1-2 pixels
+bandwidth_hz = 0.0
+
+[classes.chirp]
+ramp_s = 0.2e-3
+f_max_hz = 24e6                     # WASD: the whole image
+duration_s = { dist = "uniform", min = 1e-3, max = 30e-3 }
+overrun_s = 2e-3
+# WASD: up to 14.4 MHz, half of them below 3.5 MHz. Below about 1 MHz a chirp looks like a tone
+sweep_hz = { dist = "loguniform", min = 0.7e6, max = 14.4e6 }
+direction = { dist = "choice", values = [1, -1] }          # rising or falling; WASD: equal
+thin_probability = 1.0              # WASD: always a thin line
+band_offset_db = -2.0               # WASD chirps are about 2 dB weaker than tones of the same SNR
+bandwidth_hz = 0.0
+
+[classes.chirp_train]
+ramp_s = 0.05e-3                    # at most half of the shortest chirp (here 0.2 ms)
+sweep_hz = { dist = "uniform", min = 2e6, max = 15e6 }     # frequency range of one chirp
+direction = { dist = "choice", values = [1, -1] }          # rising or falling chirps
+n_chirps = { dist = "choice", values = [2, 3, 4, 5] }      # chirps in the anomaly's window
+duty_cycle = { dist = "uniform", min = 0.5, max = 0.9 }    # share of each period a chirp is on
+
+[classes.pulse]
+f_max_hz = 18.5e6                   # WASD: centres within +/-18.5 MHz
+duration_s = { dist = "triangular", min = 1.3e-3, max = 20.7e-3 }   # short trains more often
+overrun_s = 0.0                     # WASD: pulse trains are never cut
+period_s = { dist = "uniform", min = 0.1e-3, max = 1.63e-3 }
+width_s = { dist = "uniform", min = 16.3e-9, max = 309e-9 }         # WASD: 1 to 19 samples
+# WASD pulses look equally bright whatever their width. A pulse this long needs the same peak power
+# as a tone of the same isr; shorter ones get more
+isr_reference_width_s = 9.5e-6
+
+[classes.comb]
+ramp_s = 0.2e-3
+n_tones = { dist = "choice", values = [3, 4, 5, 6, 7] }
+spacing_hz = { dist = "uniform", min = 0.5e6, max = 3e6 }
+
+[classes.ofdm]
+ramp_s = 0.2e-3
+bandwidth_hz = { dist = "uniform", min = 1e6, max = 10e6 }
+subcarrier_spacing_hz = 15e3
+
+[classes.fsk]
+ramp_s = 0.1e-3
+deviation_hz = { dist = "uniform", min = 0.5e6, max = 3e6 }
+symbol_duration_s = { dist = "uniform", min = 0.3e-3, max = 1e-3 }

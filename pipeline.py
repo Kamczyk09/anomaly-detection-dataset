@@ -6,7 +6,7 @@
    so the same scene always gives the same result.
 
 Usage:
-    cfg = load_config("configs/v1.toml")
+    cfg = load_config("configs/v3.toml")
     captures = catalogue.load_catalogue("data/catalogue.csv")
     scene = sample_scene(sample_id=17, captures=captures, cfg=cfg, global_seed=0)
     sample = render_scene(scene, cfg)
@@ -37,7 +37,8 @@ def read_capture(path, num_samples):
 
 
 def draw(rng, spec):
-    """One value from a config entry: a plain number, or {dist = "uniform" / "loguniform" / "choice"}."""
+    """One value from a config entry: a plain number, or {dist = "uniform" / "loguniform" /
+    "triangular" / "choice"}."""
     if not isinstance(spec, dict):
         return spec
     if spec["dist"] == "uniform":
@@ -46,6 +47,10 @@ def draw(rng, spec):
         # Uniform in log scale: for ranges spanning several factors, small values are as
         # likely as large ones (plain uniform would put most draws near the maximum)
         return float(np.exp(rng.uniform(np.log(spec["min"]), np.log(spec["max"]))))
+    if spec["dist"] == "triangular":
+        # Most likely at min, falling linearly to zero at max: the distance between two random
+        # points on a line is distributed like this
+        return rng.triangular(spec["min"], spec["min"], spec["max"])
     if spec["dist"] == "choice":
         weights = spec.get("weights", [1] * len(spec["values"]))
         p = np.array(weights) / np.sum(weights)
@@ -53,12 +58,37 @@ def draw(rng, spec):
     raise ValueError(f"unknown distribution: {spec['dist']}")
 
 
+def _window(rng, cfg, kind, duration):
+    """Start and stop [s] of one anomaly, inside the recording.
+
+    A class with its own duration_s may also have overrun_s: its anomalies may begin up to that
+    long before the recording or end that long after it, and are cut at the edge.
+    """
+    c, shortest = cfg["classes"][kind], cfg["scene"]["min_duration_s"]
+    # Length first, then position: drawing start first would push anomalies towards the end
+    if "duration_s" not in c:
+        length = rng.uniform(shortest, duration)
+        start = rng.uniform(0, duration - length)
+        return start, start + length
+    while True:                                 # again if too little is left after cutting
+        length = draw(rng, c["duration_s"])
+        limits = (-c["overrun_s"], duration - length + c["overrun_s"])
+        start = rng.uniform(min(limits), max(limits))
+        stop = min(start + length, duration)
+        start = max(start, 0.0)
+        if stop - start >= shortest:
+            return start, stop
+
+
 def _window_and_power(rng, cfg, kind, duration):
     """Start, stop [s] and isr [dB] of one anomaly; every class draws them the same way."""
-    # Length first, then position: drawing start first would push anomalies towards the end
-    length = rng.uniform(cfg["scene"]["min_duration_s"], duration)
-    start = rng.uniform(0, duration - length)
-    return {"start": start, "stop": start + length, "isr": draw(rng, _isr_spec(cfg, kind))}
+    start, stop = _window(rng, cfg, kind, duration)
+    return {"start": start, "stop": stop, "isr": draw(rng, _isr_spec(cfg, kind))}
+
+
+def _f_max(cfg, kind):
+    """Anomalies of this class stay inside +/- this frequency [Hz]; a class may have its own."""
+    return cfg["classes"][kind].get("f_max_hz", cfg["scene"]["f_max_hz"])
 
 
 def _isr_spec(cfg, kind):
@@ -91,13 +121,13 @@ def _bandwidth(rng, c):
 
 
 def sample_tone(rng, cfg, duration):
-    c, f_max = cfg["classes"]["tone"], cfg["scene"]["f_max_hz"]
+    c, f_max = cfg["classes"]["tone"], _f_max(cfg, "tone")
     return {"freq": rng.uniform(-f_max, f_max), "ramp": c["ramp_s"],
             "bandwidth_hz": _bandwidth(rng, c), **_window_and_power(rng, cfg, "tone", duration)}
 
 
 def sample_chirp(rng, cfg, duration):
-    c, f_max = cfg["classes"]["chirp"], cfg["scene"]["f_max_hz"]
+    c, f_max = cfg["classes"]["chirp"], _f_max(cfg, "chirp")
     f_start, f_stop = _sweep(rng, c, f_max)
     return {"f_start": f_start, "f_stop": f_stop,
             "ramp": c["ramp_s"], "bandwidth_hz": _bandwidth(rng, c),
@@ -105,7 +135,7 @@ def sample_chirp(rng, cfg, duration):
 
 
 def sample_chirp_train(rng, cfg, duration):
-    c, f_max = cfg["classes"]["chirp_train"], cfg["scene"]["f_max_hz"]
+    c, f_max = cfg["classes"]["chirp_train"], _f_max(cfg, "chirp_train")
     f_start, f_stop = _sweep(rng, c, f_max)
     return {"f_start": f_start, "f_stop": f_stop, "n_chirps": draw(rng, c["n_chirps"]),
             "duty_cycle": draw(rng, c["duty_cycle"]), "ramp": c["ramp_s"],
@@ -113,14 +143,19 @@ def sample_chirp_train(rng, cfg, duration):
 
 
 def sample_pulse(rng, cfg, duration):
-    c, f_max = cfg["classes"]["pulse"], cfg["scene"]["f_max_hz"]
-    return {"freq": rng.uniform(-f_max, f_max),
-            "period": draw(rng, c["period_s"]), "width": draw(rng, c["width_s"]),
-            **_window_and_power(rng, cfg, "pulse", duration)}
+    c, f_max = cfg["classes"]["pulse"], _f_max(cfg, "pulse")
+    params = {"freq": rng.uniform(-f_max, f_max),
+              "period": draw(rng, c["period_s"]), "width": draw(rng, c["width_s"]),
+              **_window_and_power(rng, cfg, "pulse", duration)}
+    if "isr_reference_width_s" in c and cfg["power"]["isr_mode"] == "global":
+        # isr is a peak power, so a shorter pulse would look fainter. Here the drawn isr holds for
+        # a pulse of the reference width, and others get the peak power that looks as bright
+        params["isr"] += 20 * float(np.log10(c["isr_reference_width_s"] / params["width"]))
+    return params
 
 
 def sample_comb(rng, cfg, duration):
-    c, f_max = cfg["classes"]["comb"], cfg["scene"]["f_max_hz"]
+    c, f_max = cfg["classes"]["comb"], _f_max(cfg, "comb")
     n_tones = draw(rng, c["n_tones"])
     spacing = draw(rng, c["spacing_hz"])
     f_first = rng.uniform(-f_max, f_max - (n_tones - 1) * spacing)  # last tone stays in band
@@ -129,7 +164,7 @@ def sample_comb(rng, cfg, duration):
 
 
 def sample_ofdm(rng, cfg, duration):
-    c, f_max = cfg["classes"]["ofdm"], cfg["scene"]["f_max_hz"]
+    c, f_max = cfg["classes"]["ofdm"], _f_max(cfg, "ofdm")
     bandwidth = draw(rng, c["bandwidth_hz"])
     freq = rng.uniform(-f_max + bandwidth / 2, f_max - bandwidth / 2)  # whole block in band
     return {"freq": freq, "bandwidth": bandwidth,
@@ -138,7 +173,7 @@ def sample_ofdm(rng, cfg, duration):
 
 
 def sample_fsk(rng, cfg, duration):
-    c, f_max = cfg["classes"]["fsk"], cfg["scene"]["f_max_hz"]
+    c, f_max = cfg["classes"]["fsk"], _f_max(cfg, "fsk")
     deviation = draw(rng, c["deviation_hz"])
     freq = rng.uniform(-f_max + deviation, f_max - deviation)  # both frequencies in band
     return {"freq": freq, "deviation": deviation,
@@ -242,6 +277,8 @@ def sample_scene(sample_id, captures, cfg, global_seed):
             "source_capture": capture["source_capture"],
             "band": capture["band"],
             "path": capture["path"],
+            # Calibration of the receiver; recordings without metadata have none
+            "level_offset_db": float(capture.get("level_offset_db") or 0.0),
             "anomalies": draw_anomalies(rng, cfg)}
 
 
@@ -254,6 +291,25 @@ def render_anomaly(iq, fs, anomaly):
     # Each anomaly is made against the clean recording, so `isr` always refers to the
     # recording itself and not to the anomalies added before it
     return ANOMALY_TYPES[kind][1](iq, fs, **params) - iq
+
+
+def band_to_global_isr(anomaly, band, iq, cfg):
+    """ISR [dB] relative to this recording of an anomaly whose isr is relative to its band.
+
+    In band mode 0 dB is a fixed power per band ([power.band_level_db], in dB of the IQ samples),
+    the same for quiet and busy recordings of that band.
+    """
+    levels = cfg["power"]["band_level_db"]
+    if band not in levels:
+        raise ValueError(f'isr_mode "band": no level for band {band} in power.band_level_db')
+    isr = anomaly["isr"] + levels[band] - 10 * np.log10(np.mean(np.abs(iq) ** 2))
+    isr += cfg["classes"][anomaly["type"]].get("band_offset_db", 0.0)
+    if anomaly["type"] == "pulse":
+        # add_pulse takes the peak power. A pulse is much shorter than one spectrum window, so to
+        # look as bright as a tone it needs a higher peak, and the shorter it is, the higher
+        reference_s = cfg["classes"]["pulse"]["isr_reference_width_s"]
+        isr += 20 * np.log10(reference_s / anomaly["width"])
+    return float(isr)
 
 
 def render_scene(scene, cfg):
@@ -272,8 +328,8 @@ def render_scene(scene, cfg):
     and the scene's sample_id, source_capture and band, if it has them.
     """
     isr_mode = cfg["power"]["isr_mode"]
-    if isr_mode not in ("global", "local"):
-        raise ValueError(f'isr_mode must be "global" or "local", not "{isr_mode}"')
+    if isr_mode not in ("global", "local", "band"):
+        raise ValueError(f'isr_mode must be "global", "local" or "band", not "{isr_mode}"')
     fs = cfg["capture"]["sample_rate_hz"]
     threshold_db = cfg["labels"]["mask_threshold_db"]
     iq = read_capture(scene["path"], cfg["capture"]["num_samples"])
@@ -283,7 +339,10 @@ def render_scene(scene, cfg):
     anomalies = []
     p_anomalies = []
     for anomaly in scene["anomalies"]:
-        anomaly_alone = render_anomaly(iq, fs, anomaly)
+        to_render = anomaly
+        if isr_mode == "band":
+            to_render = {**anomaly, "isr": band_to_global_isr(anomaly, scene.get("band"), iq, cfg)}
+        anomaly_alone = render_anomaly(iq, fs, to_render)
         p_anomaly, _ = power_map(anomaly_alone, fs)
         if isr_mode == "local":
             gain = local_isr_gain(p_anomaly, p_background, anomaly["isr"],
@@ -296,7 +355,7 @@ def render_scene(scene, cfg):
         p_anomalies.append(p_anomaly)
 
     class_ids = [a["class_id"] for a in anomalies]
-    image_db, duration_ms = iq_to_spectrogram(mixed, fs)
+    image_db, duration_ms = iq_to_spectrogram(mixed, fs, scene.get("level_offset_db", 0.0))
     sample = {key: scene[key] for key in ("sample_id", "source_capture", "band") if key in scene}
     sample.update({"is_normal": len(anomalies) == 0,
                    "image_db": image_db,

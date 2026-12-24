@@ -8,7 +8,7 @@ from labels import bounding_box
 from spectrogram import power_map
 
 FS = 61.44e6
-N = 1_299_200
+N = 1_300_000
 START, STOP = 4e-3, 16e-3
 
 

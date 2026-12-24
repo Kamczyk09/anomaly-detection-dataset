@@ -6,7 +6,7 @@ Writes <dataset>/report/:
     *.png          figures (made by report_figures.py)
 
 render.py writes the report at the end of every run. To write it again:
-    python report.py --dataset data/dataset_v1
+    python report.py --dataset data/dataset_v3
 """
 import argparse
 import csv
@@ -17,10 +17,19 @@ from pathlib import Path
 import numpy as np
 
 from pipeline import load_config
+from spectrogram import COUNTS_PER_DB, stored_to_db
 
 SMALL_MASK_PIXELS = 10      # an anomaly visible in fewer pixels is "barely visible"
 ISR_BIN_DB = 5              # width of the isr bins in the tables
 MAX_IMAGES_FOR_VALUES = 500  # image value percentiles are taken from at most this many images
+
+
+ISR_DEFINITIONS = {
+    "global": "anomaly power while it is on / average power of the whole recording.",
+    "local": "anomaly power / background power, over the pixels holding most of the anomaly's energy.",
+    "band": "anomaly power / a fixed level of the band (`[power.band_level_db]` in `config.toml`), "
+            "the same for quiet and busy recordings of that band.",
+}
 
 
 def read_csv(path):
@@ -184,7 +193,7 @@ def value_section(ds):
     picked = np.linspace(0, n - 1, min(n, MAX_IMAGES_FOR_VALUES)).astype(int)
     p1, p99, low, high = [], [], np.inf, -np.inf
     for i in picked:
-        image = np.asarray(ds["images"][i], dtype=np.float32)
+        image = stored_to_db(ds["images"][i])
         p1.append(np.percentile(image, 1))
         p99.append(np.percentile(image, 99))
         low, high = min(low, image.min()), max(high, image.max())
@@ -219,13 +228,13 @@ def markdown(stats, figures):
         "",
         f"Created {d['created']} from code `{d['git_revision'] or 'unknown'}`. "
         f"{d['num_samples']} images of {d['image_shape'][0]} x {d['image_shape'][1]} pixels "
-        f"({d['image_dtype']}, power in dB; rows = time, columns = frequency).",
+        f"({d['image_dtype']}; rows = time, columns = frequency).",
         "",
         "## Files",
         "",
         "| file | content |",
         "|---|---|",
-        "| `images.npy` | spectrograms, power in dB |",
+        f"| `images.npy` | spectrograms in the format of the WASD images; uint16: value / {COUNTS_PER_DB:.3f} = dB |",
         "| `masks.npy` | class id per pixel, 0 = background |",
         "| `instances.npy` | anomaly per pixel (`anomaly_index` + 1 in `anomalies.csv`), 0 = background |",
         "| `samples.csv` | one row per image; row i belongs to index i of every `.npy` array |",
@@ -239,9 +248,7 @@ def markdown(stats, figures):
         f"{d['mask_threshold_db']} dB above the background. Invisible anomalies are still in "
         f"`anomalies.csv`, without a box, and make their image not normal.",
         f"- **ISR** (isr_mode = `{d['isr_mode']}`): "
-        + ("anomaly power while it is on / average power of the whole recording."
-           if d["isr_mode"] == "global" else
-           "anomaly power / background power, over the pixels holding most of the anomaly's energy."),
+        + ISR_DEFINITIONS[d["isr_mode"]],
         "",
         "## Images",
         "",

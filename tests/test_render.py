@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from pipeline import load_config, render_scene
+from spectrogram import db_to_stored
 from render import prepare_output, render_dataset, render_shards, shard_folder
 from scenes import sample_scenes, write_scenes
 
@@ -22,7 +23,7 @@ def inputs(tmp_path_factory):
     for i in range(2):
         path = root / f"IQ_{i}.bin"
         rng = np.random.default_rng(i)
-        (rng.standard_normal(2 * 1_299_200) * 500).astype(np.int32).tofile(path)
+        (rng.standard_normal(2 * 1_300_000) * 500).astype(np.int32).tofile(path)
         captures.append({"source_capture": path.name, "band": f"band_{i}", "path": str(path)})
     text = open("configs/v1.toml").read()
     text = text.replace("p_normal = 0.5", "p_normal = 0.4").replace("shard_size = 200",
@@ -67,9 +68,9 @@ def test_arrays_hold_the_rendered_samples(built):
     images = np.load(built["out"] / "images.npy")
     masks = np.load(built["out"] / "masks.npy")
     instances = np.load(built["out"] / "instances.npy")
-    assert images.shape == (7, 400, 400) and images.dtype == np.float16
+    assert images.shape == (7, 400, 400) and images.dtype == np.uint16
     for i, sample in enumerate(built["expected"]):
-        assert np.array_equal(images[i], sample["image_db"].astype(np.float16))
+        assert np.array_equal(images[i], db_to_stored(sample["image_db"], np.uint16))
         assert np.array_equal(masks[i], sample["semantic_mask"])
         assert np.array_equal(instances[i], sample["instance_mask"])
 

@@ -43,7 +43,7 @@ def print_summary(scenes):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--config", default="configs/v1.toml")
+    parser.add_argument("--config", default="configs/v3.toml")
     parser.add_argument("--catalogue", default="data/catalogue.csv")
     parser.add_argument("--n", type=int, required=True, help="number of samples")
     parser.add_argument("--seed", type=int, default=0, help="global seed")

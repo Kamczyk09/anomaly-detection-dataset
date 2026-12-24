@@ -6,7 +6,8 @@ interrupted run can be continued with the same command: finished shards are skip
 shards are done they are joined into the files below and removed.
 
 Output (row i of every .npy array belongs to row i of samples.csv):
-    images.npy         (n, 400, 400) spectrograms, power in dB, rows = time, columns = frequency
+    images.npy         (n, 400, 400) spectrograms, rows = time, columns = frequency; uint16
+                       in WASD counts (value / 336.08 = dB), or dB if image_dtype is a float
     masks.npy          (n, 400, 400) uint8 class id per pixel, 0 = background
     instances.npy      (n, 400, 400) uint8 anomaly number per pixel (anomaly_index + 1), 0 = background
     samples.csv        one row per image
@@ -19,7 +20,7 @@ Output (row i of every .npy array belongs to row i of samples.csv):
     report/            statistics and figures for the users of the dataset (report.py)
 
 Usage:
-    python render.py --scenes data/scenes.jsonl --config configs/v1.toml --out data/dataset_v1 --workers 4
+    python render.py --scenes data/scenes.jsonl --config configs/v3.toml --out data/dataset_v3 --workers 4
 
 Every worker needs about 0.5 GB of memory.
 """
@@ -41,7 +42,7 @@ import scipy
 from pipeline import load_config, render_scene
 from report import write_report
 from scenes import read_scenes
-from spectrogram import SIDE
+from spectrogram import SIDE, db_to_stored
 
 SAMPLE_COLUMNS = ["array_index", "sample_id", "source_capture", "band", "is_normal",
                   "num_anomalies", "num_visible", "classes"]
@@ -136,7 +137,7 @@ def render_shard(task):
     sample_rows, anomaly_rows_all = [], []
     for i, scene in enumerate(scenes):
         sample = render_scene(scene, cfg)
-        arrays["images"][i] = sample["image_db"]
+        arrays["images"][i] = db_to_stored(sample["image_db"], cfg["output"]["image_dtype"])
         arrays["masks"][i] = sample["semantic_mask"]
         arrays["instances"][i] = sample["instance_mask"]
         sample_rows.append(sample_row(first_index + i, sample))
@@ -273,7 +274,7 @@ def _render_locked(out, workers):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--scenes", default="data/scenes.jsonl")
-    parser.add_argument("--config", default="configs/v1.toml")
+    parser.add_argument("--config", default="configs/v3.toml")
     parser.add_argument("--out", required=True,
                         help="folder for the dataset; run again with the same arguments to "
                              "continue an interrupted run")
