@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from pipeline import NEEDS_RNG, draw_capture, load_config, render_scene, sample_scene
-from scenes import read_scenes, sample_scenes, write_scenes
+from scenes import normal_scenes, read_scenes, sample_scenes, write_scenes
 
 
 @pytest.fixture
@@ -117,3 +117,10 @@ def test_rendered_sample_keeps_its_identity(captures, cfg):
     sample = render_scene(scene, cfg)
     assert (sample["sample_id"], sample["source_capture"], sample["band"]) == (
         4, scene["source_capture"], scene["band"])
+
+
+def test_normal_scenes_use_every_recording_once(captures, cfg):
+    scenes = normal_scenes(captures)
+    assert [s["source_capture"] for s in scenes] == [c["source_capture"] for c in captures]
+    sample = render_scene(scenes[0], cfg)
+    assert sample["is_normal"] and not sample["semantic_mask"].any()

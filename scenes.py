@@ -4,7 +4,8 @@ Drawing scenes is fast and is kept apart from rendering, so the distributions ca
 before the slow part runs, and any single sample can be rendered again from its line.
 
 Usage:
-    python scenes.py --catalogue data/catalogue.csv --n 1000 --seed 0 --out data/scenes.jsonl
+    python scenes.py --catalogue data/test.csv --n 1000 --seed 0 --out data/scenes.jsonl
+    python scenes.py --normal --catalogue data/train.csv --out data/scenes_train.jsonl
 """
 import argparse
 import json
@@ -12,12 +13,17 @@ from collections import Counter
 from pathlib import Path
 
 from catalogue import load_catalogue
-from pipeline import load_config, sample_scene
+from pipeline import load_config, make_scene, sample_scene
 
 
 def sample_scenes(n, captures, cfg, global_seed):
     """Scenes with sample_id 0 .. n-1."""
     return [sample_scene(sample_id, captures, cfg, global_seed) for sample_id in range(n)]
+
+
+def normal_scenes(captures):
+    """One scene without anomalies for every recording, to train or validate a model."""
+    return [make_scene(i, None, capture, []) for i, capture in enumerate(captures)]
 
 
 def write_scenes(scenes, path):
@@ -44,14 +50,22 @@ def print_summary(scenes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--config", default="configs/v3.toml")
-    parser.add_argument("--catalogue", default="data/catalogue.csv")
-    parser.add_argument("--n", type=int, required=True, help="number of samples")
+    parser.add_argument("--catalogue", default="data/test.csv")
+    parser.add_argument("--n", type=int, help="number of samples")
+    parser.add_argument("--normal", action="store_true",
+                        help="every recording once, without anomalies, instead of --n random samples")
     parser.add_argument("--seed", type=int, default=0, help="global seed")
     parser.add_argument("--out", default="data/scenes.jsonl")
     args = parser.parse_args()
 
-    scenes = sample_scenes(args.n, load_catalogue(args.catalogue), load_config(args.config),
-                           args.seed)
+    if args.normal == (args.n is not None):
+        parser.error("give either --n or --normal")
+
+    captures = load_catalogue(args.catalogue)
+    if args.normal:
+        scenes = normal_scenes(captures)
+    else:
+        scenes = sample_scenes(args.n, captures, load_config(args.config), args.seed)
     write_scenes(scenes, args.out)
     print_summary(scenes)
     print(f"written to {args.out}")

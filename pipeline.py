@@ -272,6 +272,11 @@ def sample_scene(sample_id, captures, cfg, global_seed):
     """
     rng = np.random.default_rng([global_seed, sample_id])
     capture = draw_capture(rng, captures, cfg)
+    return make_scene(sample_id, global_seed, capture, draw_anomalies(rng, cfg))
+
+
+def make_scene(sample_id, global_seed, capture, anomalies):
+    """A scene from a row of the catalogue and a list of anomalies (empty: a normal image)."""
     return {"sample_id": sample_id,
             "global_seed": global_seed,
             "source_capture": capture["source_capture"],
@@ -279,7 +284,7 @@ def sample_scene(sample_id, captures, cfg, global_seed):
             "path": capture["path"],
             # Calibration of the receiver; recordings without metadata have none
             "level_offset_db": float(capture.get("level_offset_db") or 0.0),
-            "anomalies": draw_anomalies(rng, cfg)}
+            "anomalies": anomalies}
 
 
 def render_anomaly(iq, fs, anomaly):
