@@ -330,7 +330,7 @@ def render_scene(scene, cfg):
         anomalies      the scene's anomaly dicts plus class_id, visible, mask_pixels and, if
                        visible, the box in pixels (x0, y0, x1, y1) and in Hz / s
         duration_ms    time covered by the image
-    and the scene's sample_id, source_capture and band, if it has them.
+    and the scene's sample_id, source_capture, band and isr_level_db, if it has them.
     """
     isr_mode = cfg["power"]["isr_mode"]
     if isr_mode not in ("global", "local", "band"):
@@ -361,7 +361,8 @@ def render_scene(scene, cfg):
 
     class_ids = [a["class_id"] for a in anomalies]
     image_db, duration_ms = iq_to_spectrogram(mixed, fs, scene.get("level_offset_db", 0.0))
-    sample = {key: scene[key] for key in ("sample_id", "source_capture", "band") if key in scene}
+    sample = {key: scene[key] for key in ("sample_id", "source_capture", "band", "isr_level_db")
+              if key in scene}
     sample.update({"is_normal": len(anomalies) == 0,
                    "image_db": image_db,
                    "semantic_mask": semantic_mask(p_anomalies, class_ids, p_background,

@@ -44,7 +44,7 @@ from report import write_report
 from scenes import read_scenes
 from spectrogram import SIDE, db_to_stored
 
-SAMPLE_COLUMNS = ["array_index", "sample_id", "source_capture", "band", "is_normal",
+SAMPLE_COLUMNS = ["array_index", "sample_id", "source_capture", "band", "isr_level_db", "is_normal",
                   "num_anomalies", "num_visible", "classes"]
 ANOMALY_COLUMNS = ["sample_id", "anomaly_index", "type", "class_id", "isr", "visible",
                    "mask_pixels", "x0", "y0", "x1", "y1", "f_lo_hz", "f_hi_hz", "t_start_s",
@@ -60,6 +60,7 @@ def sample_row(array_index, sample):
             "sample_id": sample["sample_id"],
             "source_capture": sample["source_capture"],
             "band": sample["band"],
+            "isr_level_db": sample.get("isr_level_db", ""),     # only in the full test set
             "is_normal": sample["is_normal"],
             "num_anomalies": len(anomalies),
             "num_visible": sum(a["visible"] for a in anomalies),

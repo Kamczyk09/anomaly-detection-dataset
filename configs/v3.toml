@@ -81,6 +81,12 @@ local_fraction = 0.95
 51_5G_6 = 42.1
 51_5G_7 = 41.8
 
+# Layout of the full test set (scenes.py --test-set), as in the WASD segmentation dataset: at every
+# level the same backgrounds with new anomalies, and one ISR for all anomalies of the level
+[test_set]
+isr_levels_db = [-10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10]
+images_per_band = 250               # per level
+
 [labels]
 mask_threshold_db = 0.0             # default threshold for instance and semantic masks
 

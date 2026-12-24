@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from pipeline import NEEDS_RNG, draw_capture, load_config, render_scene, sample_scene
+import scenes as scenes_module
 from scenes import normal_scenes, read_scenes, sample_scenes, write_scenes
 
 
@@ -124,3 +125,21 @@ def test_normal_scenes_use_every_recording_once(captures, cfg):
     assert [s["source_capture"] for s in scenes] == [c["source_capture"] for c in captures]
     sample = render_scene(scenes[0], cfg)
     assert sample["is_normal"] and not sample["semantic_mask"].any()
+
+
+def test_test_set_repeats_backgrounds_but_not_anomalies():
+    cfg = load_config("configs/v3.toml")
+    cfg["test_set"] = {"isr_levels_db": [-10, 0, 10], "images_per_band": 30}
+    captures = [{"band": band, "source_capture": f"{band}_{i}", "path": ""}
+                for band, n in (("27_LTE_1", 100), ("51_5G_1", 20)) for i in range(n)]
+    scenes = scenes_module.test_set_scenes(captures, cfg, 0)
+    levels = [scenes[k * 60:(k + 1) * 60] for k in range(3)]
+    assert len(scenes) == 180
+    names = [[s["source_capture"] for s in level] for level in levels]
+    assert names[0] == names[1] == names[2]
+    assert len(set(names[0][:30])) == 30 and len(set(names[0][30:])) == 20   # all before repeats
+    for level, isr in zip(levels, (-10, 0, 10)):
+        assert all(s["isr_level_db"] == isr for s in level)
+        assert all(a["isr"] == isr for s in level for a in s["anomalies"])
+    drawn = [json.dumps(s["anomalies"]) for s in scenes if s["anomalies"]]
+    assert len(set(drawn)) == len(drawn)

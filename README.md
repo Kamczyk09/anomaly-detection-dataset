@@ -41,6 +41,15 @@ If step 4 is interrupted, run the same command again: finished shards are kept. 
 many samples are normal and which bands and classes were drawn, so the settings can be checked
 before step 4.
 
+The full test set has the layout of the WASD segmentation dataset: 11 ISR levels of 4,750 images, the
+same backgrounds at every level with new anomalies (`[test_set]` in the config). Image
+`level * 4750 + row`; `isr_level_db` in `samples.csv`:
+
+```bash
+.venv/bin/python scenes.py --test-set --seed 1 --out data/scenes_synthetic_test.jsonl
+.venv/bin/python render.py --scenes data/scenes_synthetic_test.jsonl --out data/synthetic_test --workers 6
+```
+
 Normal images for training and validation, every recording once and without anomalies:
 
 ```bash
