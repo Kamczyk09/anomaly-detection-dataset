@@ -8,9 +8,9 @@ import numpy as np
 EXTENT = [-24, 24, 21.1, 0]     # frequency [MHz] left to right, time [ms] top to bottom
 
 
-def save(fig, out, name):
+def save(fig, out, name, dpi=80):
     fig.tight_layout()
-    fig.savefig(out / name, dpi=80)
+    fig.savefig(out / name, dpi=dpi)
     plt.close(fig)
     return name
 
@@ -41,7 +41,8 @@ def examples(ds, out):
         show_mask(axes[1, col], ds["masks"][i])
     axes[1, 0].set_xlabel("Frequency [MHz]")
     axes[0, 0].set_ylabel("Time [ms]")
-    return save(fig, out, "examples.png")
+    # Every panel must be at least 400 pixels wide and high, or 1-pixel lines vanish from the masks
+    return save(fig, out, "examples.png", dpi=200)
 
 
 def visibility_vs_isr(ds, out):
