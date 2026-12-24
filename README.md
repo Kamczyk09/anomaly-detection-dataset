@@ -19,33 +19,44 @@ python -m venv .venv && .venv/bin/pip install numpy scipy matplotlib pytest
 The WASD IQ files are expected as `<root>/<band>/bin/IQ_<timestamp>.bin`, with optional
 `<root>/<band>/IQ_<timestamp>.json` metadata, as in the WASD release. They are only read.
 
-## Making a dataset: three commands
+## Making a dataset: four commands
 
 ```bash
 # 1. Which recordings can be used as backgrounds -> data/catalogue.csv  (seconds)
 .venv/bin/python catalogue.py --root "<folder with one folder per band>"
 
-# 2. Draw everything random about every sample -> data/scenes.jsonl     (seconds)
+# 2. Split them by time: data/train.csv (70%, normal images for training), val.csv, test.csv
+.venv/bin/python split.py
+
+# 3. Draw everything random about every sample -> data/scenes.jsonl     (seconds)
+#    Backgrounds come from data/test.csv
 .venv/bin/python scenes.py --n 1000 --seed 0
 
-# 3. Render images, masks and tables, and a report -> data/dataset_v1  (about 1.4 s per image
+# 4. Render images, masks and tables, and a report -> data/dataset_v3  (about 1.4 s per image
 #    and core; 0.5 GB of memory per worker)
-.venv/bin/python render.py --scenes data/scenes.jsonl --out data/dataset_v1 --workers 4
+.venv/bin/python render.py --scenes data/scenes.jsonl --out data/dataset_v3 --workers 4
 ```
 
-If step 3 is interrupted, run the same command again: finished shards are kept. Step 2 prints how
+If step 4 is interrupted, run the same command again: finished shards are kept. Step 3 prints how
 many samples are normal and which bands and classes were drawn, so the settings can be checked
-before step 3.
+before step 4.
+
+Normal images for training and validation, every recording once and without anomalies:
+
+```bash
+.venv/bin/python scenes.py --normal --catalogue data/train.csv --out data/scenes_train.jsonl
+.venv/bin/python render.py --scenes data/scenes_train.jsonl --out data/normal_train --workers 6
+```
 
 All settings (share of normal images, anomalies per image, classes, bands, power, line
-thickness, ...) are in `configs/v1.toml`, with comments. `[power] isr_mode` chooses how anomaly power is measured;
+thickness, ...) are in `configs/v3.toml` (the default), with comments. `[power] isr_mode` chooses how anomaly power is measured;
 see `.claude/DESIGN.md`, section 7.
 
 ## What a dataset contains
 
 | file | content |
 |---|---|
-| `images.npy` | (n, 400, 400) spectrograms, power in dB; rows = time (21.1 ms), columns = frequency (±24 MHz) |
+| `images.npy` | (n, 400, 400) spectrograms in the exact format of the WASD images (uint16, value / 336.08 = dB); rows = time (21.1 ms), columns = frequency (±24 MHz) |
 | `masks.npy` | (n, 400, 400) class id per pixel, 0 = background |
 | `instances.npy` | (n, 400, 400) anomaly per pixel (`anomaly_index` + 1), 0 = background |
 | `samples.csv` | one row per image; row i belongs to index i of every array |
@@ -57,18 +68,18 @@ Class ids: 1 tone, 2 chirp, 3 pulse, 4 comb, 5 ofdm, 6 fsk, 7 chirp_train.
 
 ```python
 import csv, numpy as np
-images = np.load("data/dataset_v1/images.npy", mmap_mode="r")
-masks = np.load("data/dataset_v1/masks.npy", mmap_mode="r")
-samples = list(csv.DictReader(open("data/dataset_v1/samples.csv")))
+images = np.load("data/dataset_v3/images.npy", mmap_mode="r")
+masks = np.load("data/dataset_v3/masks.npy", mmap_mode="r")
+samples = list(csv.DictReader(open("data/dataset_v3/samples.csv")))
 ```
 
-The generator makes no train/test split. Keep all images of one recording (`source_capture`) on
-the same side; recordings close in time or from the same band can also look alike.
+Train on recordings from `data/train.csv` only. If you split a dataset further, keep all images of
+one recording (`source_capture`) on the same side; recordings close in time also look alike.
 
 ## Other tools
 
 ```bash
-.venv/bin/python report.py --dataset data/dataset_v1    # write the report of a dataset again
+.venv/bin/python report.py --dataset data/dataset_v3    # write the report of a dataset again
 .venv/bin/python calibrate.py --n 600 --workers 5       # at which ISR do anomalies become visible
 .venv/bin/python -m pytest                              # tests, about 1.5 min, no real data needed
 ```
@@ -81,6 +92,7 @@ results of the difficulty calibration.
 | file | job |
 |---|---|
 | `catalogue.py` | list the recordings and whether each can be used |
+| `split.py` | split the recordings by time into training, validation and test |
 | `scenes.py` | write and read `scenes.jsonl` |
 | `render.py` | render scenes in parallel shards into a dataset folder |
 | `report.py`, `report_figures.py` | statistics and figures of a dataset |
@@ -89,6 +101,8 @@ results of the difficulty calibration.
 | `anomalies.py` | the anomaly signals |
 | `spectrogram.py` | IQ to a 400 x 400 power map |
 | `labels.py` | masks and boxes |
-| `configs/v1.toml` | all settings |
+| `configs/v1.toml` | the original settings, with all 7 classes; use with `--config` |
+| `configs/v2.toml` | matched to the published WASD anomalies, power as global ISR (-29 to -9 dB); use with `--config` |
+| `configs/v3.toml` | **default**: as v2, but power by the WASD rule: a fixed level per band, ISR -10 to 10 dB |
 | `tests/` | `pytest` tests |
 | `colab/` | Colab notebooks that copy the full WASD archive to your Google Drive and extract a sample of recordings |
