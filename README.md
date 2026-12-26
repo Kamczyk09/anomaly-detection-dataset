@@ -1,12 +1,16 @@
 # RF anomaly dataset generator
 
 Makes a dataset for anomaly detection and segmentation in radio spectrograms. The backgrounds are
-real recordings from [WASD](https://github.com/bk-squared/WASD) (raw IQ, about 21 ms each).
+real LTE and 5G recordings from [WASD](#the-wasd-dataset) (raw IQ, about 21 ms each).
 Synthetic anomalies (tones, chirps, chirp trains, pulses, combs, OFDM blocks, FSK) are added to the
 IQ, and only then the spectrograms and all labels (masks, boxes) are computed, from the signals
 themselves.
 
-How it works and why: `.claude/DESIGN.md`. How the code is written: `.claude/CLAUDE.md`.
+![A real recording, the same recording with synthetic anomalies, and the label mask](images/overview.png)
+
+The spectrograms have the exact format of the published WASD images, and the default settings follow
+the statistics of the WASD anomalies. A model can therefore be trained on normal images made here and
+tested both on WASD and on the synthetic images.
 
 ## Setup
 
@@ -16,8 +20,9 @@ Python 3.11+ with `numpy`, `scipy`, `matplotlib` (figures only) and `pytest` (te
 python -m venv .venv && .venv/bin/pip install numpy scipy matplotlib pytest
 ```
 
-The WASD IQ files are expected as `<root>/<band>/bin/IQ_<timestamp>.bin`, with optional
-`<root>/<band>/IQ_<timestamp>.json` metadata, as in the WASD release. They are only read.
+The IQ recordings of WASD are needed (see [below](#the-wasd-dataset)), in the folders of its release:
+`<root>/<band>/bin/IQ_<timestamp>.bin`, with optional `<root>/<band>/IQ_<timestamp>.json` metadata.
+They are only read.
 
 ## Making a dataset: four commands
 
@@ -32,7 +37,7 @@ The WASD IQ files are expected as `<root>/<band>/bin/IQ_<timestamp>.bin`, with o
 #    Backgrounds come from data/test.csv
 .venv/bin/python scenes.py --n 1000 --seed 0
 
-# 4. Render images, masks and tables, and a report -> data/dataset_v3  (about 1.4 s per image
+# 4. Render images, masks and tables, and a report -> data/dataset_v3  (about 1 s per image
 #    and core; 0.5 GB of memory per worker)
 .venv/bin/python render.py --scenes data/scenes.jsonl --out data/dataset_v3 --workers 4
 ```
@@ -58,8 +63,14 @@ Normal images for training and validation, every recording once and without anom
 ```
 
 All settings (share of normal images, anomalies per image, classes, bands, power, line
-thickness, ...) are in `configs/v3.toml` (the default), with comments. `[power] isr_mode` chooses how anomaly power is measured;
-see `.claude/DESIGN.md`, section 7.
+thickness, ...) are in `configs/v3.toml` (the default), with comments.
+
+The power of an anomaly is given as ISR (interference-to-signal ratio) in dB. `[power] isr_mode`
+chooses what it is compared with:
+
+- `band` (default): a fixed level for each frequency band, measured from the WASD images;
+- `global`: the average power of the recording;
+- `local`: the background power in the pixels where the anomaly is.
 
 ## What a dataset contains
 
@@ -114,4 +125,15 @@ results of the difficulty calibration.
 | `configs/v2.toml` | matched to the published WASD anomalies, power as global ISR (-29 to -9 dB); use with `--config` |
 | `configs/v3.toml` | **default**: as v2, but power by the WASD rule: a fixed level per band, ISR -10 to 10 dB |
 | `tests/` | `pytest` tests |
-| `colab/` | Colab notebooks that copy the full WASD archive to your Google Drive and extract a sample of recordings |
+| `try_data.ipynb`, `spectrum_and_spectrogram.ipynb` | notebooks for looking at the data |
+
+## The WASD dataset
+
+The recordings come from WASD (Wireless Anomaly Signal Dataset): measurements over 19 LTE and 5G
+bands, published with synthetic tones, chirps and pulses.
+
+- Repository, with download links: <https://github.com/bk-squared/WASD>
+- Paper: J. Kim, H. Kim, B. Kim, "Wireless Anomaly Signal Dataset (WASD): An Open Dataset for Wireless
+  Cellular Spectrum Monitoring and Anomaly Detection", IEEE Access, 2024,
+  [doi:10.1109/ACCESS.2024.3521946](https://doi.org/10.1109/ACCESS.2024.3521946)
+- IEEE DataPort: <https://ieee-dataport.org/open-access/wasd-wireless-anomaly-signal-dataset>

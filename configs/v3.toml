@@ -1,7 +1,7 @@
 # Like v2.toml, but the power follows the WASD rule: isr_mode = "band", ISR -10 to 10 dB.
 # Settings matched to the published WASD anomalies: the segmentation dataset of the
 # anomaly-detection project (47,500 images with metadata, 71,124 anomalies). "WASD:" marks a value
-# measured there. How it was measured: .claude/DESIGN.md, section 4.4
+# measured there.
 
 [capture]
 sample_rate_hz = 61.44e6
